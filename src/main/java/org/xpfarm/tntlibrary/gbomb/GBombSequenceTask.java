@@ -62,6 +62,9 @@ public final class GBombSequenceTask extends BukkitRunnable {
     private final GBombParams params;
     private final GravityLedger ledger;
 
+    /** The protection seam: whether the responsible player may launch (and so kill) an entity. */
+    private final java.util.function.Predicate<LivingEntity> mayAffect;
+
     /** Exactly the entities THIS task disabled gravity on, so it restores its own on cancel. */
     private final List<UUID> launched = new ArrayList<>();
 
@@ -72,8 +75,10 @@ public final class GBombSequenceTask extends BukkitRunnable {
     private boolean terminated;
 
     GBombSequenceTask(GBombRuntime runtime, World world, Location center, LaunchZone zone,
-            GBombParams params, GravityLedger ledger) {
+            GBombParams params, GravityLedger ledger,
+            java.util.function.Predicate<LivingEntity> mayAffect) {
         this.runtime = runtime;
+        this.mayAffect = mayAffect;
         this.world = world;
         this.center = center;
         this.zone = zone;
@@ -108,6 +113,9 @@ public final class GBombSequenceTask extends BukkitRunnable {
         for (LivingEntity e : world.getNearbyLivingEntities(center, r, r, r)) {
             if (!e.isValid() || !zone.covers(e.getX(), e.getY(), e.getZ())) {
                 continue;
+            }
+            if (!mayAffect.test(e)) {
+                continue; // protected (region/PvP) for the responsible player: never launched
             }
             UUID id = e.getUniqueId();
             boolean prior = e.hasGravity();

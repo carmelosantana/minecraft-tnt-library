@@ -66,11 +66,30 @@ bombs:
                           # Distinct from pull-ticks: nearly every caught entity dies at the collapse,
                           # so this mainly governs a rare survivor of the finisher.
 
-# Region / claim protection. When respect-regions is true, explosions, the Water Bomb crater-fill,
-# and the White Out pull skip protected regions where a supported provider is present.
+# Region / claim protection.
+#
+# Every bomb explosion is a real TNT entity whose source is the responsible player, so protection
+# plugins filter the blast natively. The changes TNT Library makes itself (Water Bomb crater fill,
+# White Out pull / freeze-kill / white scar, G-Bomb launch, Smart Bomb programming) are checked by
+# firing a synthetic, cancellable event as the responsible player: a BlockBreakEvent or
+# BlockPlaceEvent for blocks, an EntityDamageByEntityEvent for entities. Any protection plugin
+# (WorldGuard, GriefPrevention, Lands, Towny, ...) that cancels it denies the change. No compile or
+# runtime dependency on a specific plugin is needed.
+#
+# The responsible player is whoever lit the bomb, or, for an environmental ignition, its recorded
+# placer if online. When respect-regions is true and NO player can be attributed (e.g. the placer is
+# offline), those region-sensitive effects fail closed: they are skipped. The explosion itself still
+# happens and is still filtered by protection plugins.
 protection:
-  respect-regions: true
-  provider: auto   # auto | worldguard | griefprevention | none
+  respect-regions: true   # false = skip all of the checks above (allow everything)
+  provider: auto   # auto | worldguard | griefprevention = the event check above; none = no checks
+  # Who may light a bomb with redstone, fire, lava or a dispenser (no player at hand):
+  #   owner  (default) only if the bomb's placer is recorded and, if online, still holds
+  #          tntlibrary.use.<bomb>. Bombs placed before this version have no recorded placer;
+  #          light those with flint & steel.
+  #   always any environmental trigger lights any bomb (the old behaviour).
+  #   never  only a player with flint & steel can light a bomb.
+  environmental-ignition: owner
 
 # Resource-pack delivery. Left empty here; a released build bakes in a CI-generated URL + SHA-1
 # (added at the dev gate). Empty = delivery disabled (INFO, not an error).

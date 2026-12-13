@@ -42,7 +42,61 @@ import java.util.List;
  */
 public final class TwinsBeam {
 
+    /**
+     * Hard cap on explosions per beam, whatever the distance. At the 64-block maximum pair distance the
+     * ~65 one-block samples are thinned to at most this many.
+     */
+    public static final int MAX_BLASTS = 16;
+
+    /** How many beam explosions go off per server tick; the rest are staggered A&rarr;B. */
+    public static final int BLASTS_PER_TICK = 2;
+
+    /** Narrowest gap between blast points, in blocks (low-power beams). */
+    static final int MIN_SPACING = 2;
+
+    /** Widest gap between blast points, in blocks (high-power beams). */
+    static final int MAX_SPACING = 6;
+
     private TwinsBeam() {}
+
+    /**
+     * The spacing, in blocks, between beam explosions of the given power: {@code ceil(power * 1.25)}
+     * clamped to [{@value #MIN_SPACING}, {@value #MAX_SPACING}]. Neighbouring craters overlap at that
+     * spacing, so the trench still reads as one continuous cut (power 3, the default, gives 4).
+     */
+    public static int blastSpacing(float power) {
+        int spacing = (int) Math.ceil(power * 1.25f);
+        return Math.max(MIN_SPACING, Math.min(MAX_SPACING, spacing));
+    }
+
+    /**
+     * Thins a {@link #samplePoints} beam to the points that actually get an explosion: both endpoints
+     * always, interior points every {@link #blastSpacing} samples, widened further if needed so the
+     * total never exceeds {@link #MAX_BLASTS}. Order (A&rarr;B) is preserved.
+     *
+     * @param beam the ~1-block samples from {@link #samplePoints}; never {@code null}
+     * @param power the per-blast explosion power
+     * @return an unmodifiable subset of {@code beam}, at most {@link #MAX_BLASTS} long
+     */
+    public static List<Vec3> blastPoints(List<Vec3> beam, float power) {
+        int n = beam.size();
+        if (n <= 2) {
+            return List.copyOf(beam);
+        }
+        int last = n - 1;
+        int step = Math.max(blastSpacing(power), (int) Math.ceil(last / (double) (MAX_BLASTS - 1)));
+        List<Vec3> out = new ArrayList<>(Math.min(MAX_BLASTS, last / step + 2));
+        for (int i = 0; i < last; i += step) {
+            out.add(beam.get(i));
+        }
+        out.add(beam.get(last));
+        return List.copyOf(out);
+    }
+
+    /** The tick offset, from detonation, at which blast number {@code index} (0-based, A&rarr;B) fires. */
+    public static int staggerTick(int index) {
+        return index / BLASTS_PER_TICK;
+    }
 
     /**
      * Explosion sample points from {@code a}'s block centre to {@code b}'s block centre, inclusive of

@@ -61,6 +61,17 @@ public final class SmartBombBlast {
      * @param radius the desired explosion radius; clamped before use as the yield
      */
     public static void detonate(World world, Location center, int radius) {
+        detonate(world, center, radius, null);
+    }
+
+    /**
+     * As {@link #detonate(World, Location, int)}, with {@code source} recorded as the TNT's source so
+     * region plugins attribute the explosion to the responsible player.
+     *
+     * @param source the responsible entity, or {@code null} for an unattributed blast
+     */
+    public static void detonate(World world, Location center, int radius,
+            org.bukkit.entity.@org.jetbrains.annotations.Nullable Entity source) {
         if (world == null) {
             return; // detached location; nothing to detonate against
         }
@@ -69,6 +80,9 @@ public final class SmartBombBlast {
             tnt.setYield(power);
             tnt.setIsIncendiary(false);
             tnt.setFuseTicks(0); // explode on the next tick, driving the EntityExplodeEvent
+            if (source != null) {
+                tnt.setSource(source);
+            }
             tnt.getPersistentDataContainer()
                     .set(Keys.DETONATION_ID, PersistentDataType.STRING, SmartBomb.ID);
         });

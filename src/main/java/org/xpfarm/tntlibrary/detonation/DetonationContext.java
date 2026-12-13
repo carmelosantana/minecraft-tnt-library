@@ -13,6 +13,7 @@ import java.util.Objects;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 import org.xpfarm.tntlibrary.config.BombSettings;
@@ -63,5 +64,14 @@ public record DetonationContext(
      */
     public @Nullable World world() {
         return center.getWorld();
+    }
+
+    /**
+     * The player held responsible for this detonation — the {@link #primer()} when it is a player —
+     * passed as the actor to every {@link ProtectionService} check. {@code null} when no player can be
+     * attributed, in which case a region-aware service fails closed.
+     */
+    public @Nullable Player responsiblePlayer() {
+        return primer instanceof Player player ? player : null;
     }
 }

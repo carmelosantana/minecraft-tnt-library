@@ -10,8 +10,10 @@
 package org.xpfarm.tntlibrary.listener;
 
 import java.util.Optional;
+import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -32,6 +34,8 @@ import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.xpfarm.tntlibrary.TntLibraryPlugin;
 import org.xpfarm.tntlibrary.block.BombBlocks;
+import org.xpfarm.tntlibrary.block.BombOwners;
+import org.xpfarm.tntlibrary.config.EnvironmentalIgnition;
 import org.xpfarm.tntlibrary.command.Permissions;
 import org.xpfarm.tntlibrary.core.CustomTnt;
 import org.xpfarm.tntlibrary.fbomb.FBomb;
@@ -53,11 +57,19 @@ import org.xpfarm.tntlibrary.smartbomb.SmartBombFeature;
  *       cycled). Right-clicking it with anything else is cancelled too, so the vanilla note never
  *       changes pitch.</li>
  *   <li>{@link BlockIgniteEvent} — when fire, lava, a dispensed flint &amp; steel, or an explosion
- *       ignites a cell, any bomb block among that cell and its neighbours is lit (environmental, no
- *       permission gate — matches fire priming vanilla TNT).</li>
+ *       ignites a cell, any bomb block among that cell and its neighbours is lit. If a player caused
+ *       the ignition they must hold the bomb's use permission; otherwise it is environmental.</li>
  *   <li>{@link BlockRedstoneEvent} — a bomb block that becomes powered is lit, like a redstone-fed
- *       vanilla TNT.</li>
+ *       vanilla TNT (environmental).</li>
  * </ul>
+ *
+ * <h2>Environmental ignition and the responsible player</h2>
+ *
+ * <p>Every placed bomb records its placer ({@link BombOwners}). An environmental ignition is allowed
+ * only as {@code protection.environmental-ignition} says ({@link EnvironmentalIgnition}; by default:
+ * the placer is known and, if online, still holds the bomb's use permission). The detonation is then
+ * attributed to the online placer — or to nobody, in which case region-sensitive effects fail
+ * closed.
  *
  * <p>The fuse itself ({@link org.xpfarm.tntlibrary.block.BombFuse}) refuses to double-light a block,
  * so overlapping triggers are harmless.
@@ -132,7 +144,15 @@ public final class IgnitionListener implements Listener {
             if (bombId.isEmpty()) {
                 continue;
             }
-            plugin.registry().get(bombId.get()).ifPresent(bomb -> ignite(block, bomb, null));
+            Player player = event.getPlayer();
+            if (player != null) {
+                // A player lit the fire: they are responsible and need the bomb's permission.
+                if (player.hasPermission(Permissions.use(bombId.get()))) {
+                    plugin.registry().get(bombId.get()).ifPresent(bomb -> ignite(block, bomb, player));
+                }
+                continue;
+            }
+            igniteEnvironmental(block, bombId.get());
         }
     }
 
@@ -150,9 +170,27 @@ public final class IgnitionListener implements Listener {
                 continue;
             }
             if (block.isBlockPowered() || block.isBlockIndirectlyPowered()) {
-                plugin.registry().get(bombId.get()).ifPresent(bomb -> ignite(block, bomb, null));
+                igniteEnvironmental(block, bombId.get());
             }
         }
+    }
+
+    /**
+     * Lights a bomb from a trigger with no player at hand, if {@code protection.environmental-ignition}
+     * allows it, attributing the detonation to the online placer (or to nobody).
+     */
+    private void igniteEnvironmental(Block block, String bombId) {
+        Optional<CustomTnt> bomb = plugin.registry().get(bombId);
+        if (bomb.isEmpty() || plugin.bombFuse().isBurning(block)) {
+            return; // cheap exits first: unknown bomb, or already lit
+        }
+        Optional<UUID> owner = BombOwners.owner(block);
+        Player online = owner.map(Bukkit::getPlayer).orElse(null);
+        Boolean ownerPermitted = online == null ? null : online.hasPermission(Permissions.use(bombId));
+        if (!plugin.environmentalIgnition().allows(owner.isPresent(), ownerPermitted)) {
+            return;
+        }
+        ignite(block, bomb.get(), online);
     }
 
     /**
@@ -166,6 +204,14 @@ public final class IgnitionListener implements Listener {
      * the shared {@link org.xpfarm.tntlibrary.block.BombFuse} path unchanged.
      */
     private boolean ignite(Block block, CustomTnt bomb, Player igniter) {
+        boolean lit = igniteInner(block, bomb, igniter);
+        if (lit) {
+            BombOwners.clear(block); // spent: the block is about to become air (or a live show)
+        }
+        return lit;
+    }
+
+    private boolean igniteInner(Block block, CustomTnt bomb, Player igniter) {
         if (SmartBomb.ID.equals(bomb.id())) {
             SmartBombFeature feature = plugin.smartBomb();
             if (feature != null) {

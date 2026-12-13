@@ -9,30 +9,31 @@
  */
 package org.xpfarm.tntlibrary.protect;
 
-import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * The Phase-1 default {@link ProtectionService}: permits every break and every placement.
- *
- * <p>This is the correct default given how detonation is built (see {@link ProtectionService}):
- * block <em>breaking</em> is already filtered natively by region plugins reacting to the real
- * explosion entity, and the Water Bomb only ever <em>places</em> water inside the resulting crater —
- * cells the explosion was, by definition, already allowed to clear. Returning {@code true} here
- * therefore neither destroys nor floods protected terrain in the crater-only design.
- *
- * <p>It is stateless and immutable, so a single instance can be shared. A region-aware replacement
- * that queries a claim API is a later enhancement; nothing else in the detonation layer needs to
- * change to adopt one — it is passed a {@link ProtectionService}, not this concrete type.
+ * A {@link ProtectionService} that permits everything. Selected only when the operator opted out of
+ * region checks ({@code protection.respect-regions: false} or {@code protection.provider: none}); the
+ * default is {@link EventProtection}. Stateless, so one instance can be shared.
  */
 public final class AllowAllProtection implements ProtectionService {
 
     @Override
-    public boolean canBreak(Location where) {
+    public boolean canBreak(@Nullable Player actor, Block block) {
         return true;
     }
 
     @Override
-    public boolean canPlace(Location where) {
+    public boolean canPlace(@Nullable Player actor, Block block, Material placed) {
+        return true;
+    }
+
+    @Override
+    public boolean canDamage(@Nullable Player actor, Entity victim) {
         return true;
     }
 }

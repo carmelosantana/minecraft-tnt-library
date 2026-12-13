@@ -113,6 +113,7 @@ public final class SmartBombWatcher {
         world.playSound(center, WARNING_SOUND, WARNING_VOLUME, 0.6f);
 
         Armed holder = new Armed(params);
+        holder.igniter = igniter;
         holder.lastWorldTime = Math.floorMod(world.getTime(), 24000);
         BukkitTask task = new BukkitRunnable() {
             @Override
@@ -186,7 +187,7 @@ public final class SmartBombWatcher {
             armed.remove(key);
             store.remove(BlockKey.from(block));
             block.setType(Material.AIR, false);
-            SmartBombBlast.detonate(world, center, params.radius());
+            SmartBombBlast.detonate(world, center, params.radius(), holder.igniter);
             plugin.getLogger().fine(() ->
                     "Smart Bomb detonated at " + key + " fired by " + decision.firedBy());
         }
@@ -233,6 +234,9 @@ public final class SmartBombWatcher {
      * counters and the (late-bound) task are written after construction.
      */
     private static final class Armed {
+
+        /** The responsible entity (igniter or recorded placer), recorded as the blast's source. */
+        private Entity igniter;
 
         /** The params fixed at arm; deliberately not re-read each tick. */
         private final SmartBombParams params;

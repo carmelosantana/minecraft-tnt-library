@@ -152,6 +152,6 @@ public final class SmartBomb implements CustomTnt {
      */
     @Override
     public void detonate(DetonationContext ctx) {
-        SmartBombBlast.detonate(ctx.world(), ctx.center(), ctx.settings().radius());
+        SmartBombBlast.detonate(ctx.world(), ctx.center(), ctx.settings().radius(), ctx.primer());
     }
 }

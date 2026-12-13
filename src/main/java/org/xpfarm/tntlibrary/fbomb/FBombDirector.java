@@ -27,6 +27,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.xpfarm.tntlibrary.config.TntLibraryConfig;
+import org.xpfarm.tntlibrary.core.OnDemandTicker;
 
 /**
  * The orchestrator that owns every live {@link FBombShow} and drives them all from a single
@@ -54,7 +55,16 @@ public final class FBombDirector {
     private final Map<UUID, FBombShow> active = new HashMap<>();
     private final Map<Location, UUID> locations = new HashMap<>();
 
-    private BukkitTask task;
+    /**
+     * The single every-tick task, alive only while a show is active: started by {@link #summon}, cancelled
+     * by {@link #tickAll()} once the last show is reaped. Idle (or with the F-Bomb disabled) it costs
+     * nothing.
+     */
+    private final OnDemandTicker ticker = new OnDemandTicker(() -> {
+        BukkitTask scheduled =
+                plugin().getServer().getScheduler().runTaskTimer(plugin(), this::tickAll, 1L, 1L);
+        return scheduled::cancel;
+    });
     private long tick;
 
     public FBombDirector(JavaPlugin plugin, TntLibraryConfig config, FBombDefaults defaults) {
@@ -115,6 +125,7 @@ public final class FBombDirector {
             FBombShow show = new FBombShow(plugin, id, block, rigCenter, params, rig, bossBar, igniter);
             active.put(id, show);
             locations.put(key, id);
+            ticker.ensureRunning();
         } catch (Throwable t) {
             active.remove(id);
             locations.remove(key);
@@ -193,11 +204,21 @@ public final class FBombDirector {
         return diff > 180.0 ? 360.0 - diff : diff;
     }
 
-    /** Schedules the single global tick task (every tick) if it is not already running. */
+    /**
+     * Kept for the feature lifecycle: the tick task is now on demand ({@link #summon} starts it, the
+     * last reaped show stops it), so there is nothing to schedule up front.
+     */
     public void start() {
-        if (task == null) {
-            task = plugin.getServer().getScheduler().runTaskTimer(plugin, this::tickAll, 1L, 1L);
-        }
+        ticker.stopIfIdle(active.isEmpty());
+    }
+
+    private JavaPlugin plugin() {
+        return plugin;
+    }
+
+    /** Whether the every-tick task is scheduled right now (only while a show is live). */
+    public boolean ticking() {
+        return ticker.running();
     }
 
     /**
@@ -221,6 +242,7 @@ public final class FBombDirector {
                 remove(show);
             }
         }
+        ticker.stopIfIdle(active.isEmpty()); // last show reaped: stop ticking until the next summon
     }
 
     /** Tears down a show whose tick threw and drops it, swallowing any secondary failure. */
@@ -242,10 +264,7 @@ public final class FBombDirector {
 
     /** Cancels the global tick task and tears down every remaining show, for a clean disable. */
     public void shutdown() {
-        if (task != null) {
-            task.cancel();
-            task = null;
-        }
+        ticker.stop();
         for (FBombShow show : new ArrayList<>(active.values())) {
             show.teardown();
         }

@@ -29,6 +29,8 @@ import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.xpfarm.tntlibrary.TntLibraryPlugin;
 import org.xpfarm.tntlibrary.block.BombBlocks;
+import org.xpfarm.tntlibrary.command.Permissions;
+import org.xpfarm.tntlibrary.protect.EventProtection;
 import org.xpfarm.tntlibrary.delivery.BedrockDetector;
 
 /**
@@ -100,9 +102,10 @@ public final class SmartBombListener implements Listener {
         if (player.isSneaking()) {
             return; // let vanilla place / do nothing — do not open the UI
         }
-        if (feature.watcher().isArmed(block)) {
-            player.sendActionBar(Component.text("Already armed.", NamedTextColor.RED));
-            return; // never reprogram a live, counting-down bomb
+        ProgramAccess access = access(player, block);
+        if (access != ProgramAccess.OK) {
+            player.sendActionBar(Component.text(access.message(), NamedTextColor.RED));
+            return; // never reprogram a live bomb, or one this player may not touch
         }
 
         SmartBombParams current = feature.programmer().current(block, feature.seedParams());
@@ -137,7 +140,8 @@ public final class SmartBombListener implements Listener {
         }
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             try {
-                SmartBombBedrockForm.open(plugin, player, block, current, feature.programmer());
+                SmartBombBedrockForm.open(plugin, player, block, current, feature.programmer(),
+                        () -> access(player, block));
             } catch (Throwable t) { // NoClassDefFoundError / any Cumulus hiccup — never strand the player
                 plugin.getLogger().log(Level.WARNING,
                         "Bedrock Smart Bomb form failed; falling back to the chest GUI", t);
@@ -164,8 +168,15 @@ public final class SmartBombListener implements Listener {
         Player player = (Player) event.getWhoClicked();
         switch (ui.onClick(event.getRawSlot())) {
             case SAVE -> {
-                ui.programmer().apply(ui.block(), ui.params());
+                // Re-check at save: the chest may have been open while the bomb was armed, broken,
+                // or the player's permission changed.
+                ProgramAccess access = access(player, ui.block());
                 player.closeInventory();
+                if (access != ProgramAccess.OK) {
+                    player.sendActionBar(Component.text(access.message(), NamedTextColor.RED));
+                    return;
+                }
+                ui.programmer().apply(ui.block(), ui.params());
                 player.sendActionBar(Component.text("Smart Bomb programmed.", NamedTextColor.GREEN));
             }
             case CANCEL -> player.closeInventory();
@@ -186,6 +197,9 @@ public final class SmartBombListener implements Listener {
     /** Seeds the store with the placement defaults once, after PlacementListener rewrote the block. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
+        if (EventProtection.isProbing()) {
+            return; // a synthetic protection probe, not a real placement
+        }
         Block placed = event.getBlockPlaced();
         if (!isSmartBomb(placed)) {
             return;
@@ -201,6 +215,9 @@ public final class SmartBombListener implements Listener {
     /** Breaking a Smart Bomb disarms any live watcher and drops its store entry. */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
+        if (EventProtection.isProbing()) {
+            return; // a synthetic protection probe, not a real break
+        }
         Block block = event.getBlock();
         if (!isSmartBomb(block)) {
             return;
@@ -208,6 +225,19 @@ public final class SmartBombListener implements Listener {
         feature.watcher().disarm(block);
         feature.store().remove(BlockKey.from(block));
         // BombGuardListener still handles the item drop — do not touch it here.
+    }
+
+    /**
+     * Whether {@code player} may program {@code block} right now: still an unarmed Smart Bomb, the
+     * player holds {@code tntlibrary.use.smartbomb}, and protection lets them modify the block.
+     * Main-thread only.
+     */
+    private ProgramAccess access(Player player, Block block) {
+        return ProgramAccess.check(
+                isSmartBomb(block),
+                feature.watcher().isArmed(block),
+                () -> player.hasPermission(Permissions.use(SmartBomb.ID)),
+                () -> plugin.protection().canBreak(player, block));
     }
 
     /** Whether {@code block} is a placed Smart Bomb (its claimed note-block state). */

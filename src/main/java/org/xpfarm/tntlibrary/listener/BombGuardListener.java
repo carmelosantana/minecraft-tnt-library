@@ -23,6 +23,8 @@ import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.NotePlayEvent;
 import org.xpfarm.tntlibrary.TntLibraryPlugin;
 import org.xpfarm.tntlibrary.block.BombBlocks;
+import org.xpfarm.tntlibrary.block.BombOwners;
+import org.xpfarm.tntlibrary.protect.EventProtection;
 import org.xpfarm.tntlibrary.block.PlacedBombIndex;
 import org.xpfarm.tntlibrary.core.CustomTnt;
 import org.xpfarm.tntlibrary.twins.TwinColor;
@@ -129,6 +131,9 @@ public final class BombGuardListener implements Listener {
     /** Breaking a bomb block returns the bomb item, not a vanilla note block. */
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
+        if (EventProtection.isProbing()) {
+            return; // a synthetic protection probe, not a real break
+        }
         Block block = event.getBlock();
         Optional<String> bombId = bombIdAt(block);
         if (bombId.isEmpty()) {
@@ -136,6 +141,7 @@ public final class BombGuardListener implements Listener {
         }
         String id = bombId.get();
         event.setDropItems(false); // never drop the underlying note block
+        BombOwners.clear(block);
         plugin.placedBombIndex().remove(
                 block.getWorld().getUID(), block.getX(), block.getY(), block.getZ());
         Optional<CustomTnt> bomb = plugin.registry().get(id);

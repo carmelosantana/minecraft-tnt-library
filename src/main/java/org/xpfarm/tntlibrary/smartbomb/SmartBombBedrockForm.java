@@ -16,7 +16,6 @@ import org.bukkit.plugin.Plugin;
 import org.geysermc.cumulus.form.CustomForm;
 import org.geysermc.cumulus.response.CustomFormResponse;
 import org.geysermc.floodgate.api.FloodgateApi;
-import org.xpfarm.tntlibrary.block.BombBlocks;
 
 /**
  * The native Bedrock programming UI for a placed Smart Bomb: a Floodgate/Cumulus {@link CustomForm}.
@@ -44,11 +43,14 @@ public final class SmartBombBedrockForm {
 
     /**
      * Builds and sends the Bedrock programming form. Reads {@code current} to seed each component, and on
-     * a valid submit hops back to the main thread to persist the new programming (re-checking the block
-     * is still a Smart Bomb first).
+     * a valid submit hops back to the main thread to persist the new programming, re-checking there
+     * (via {@code access}) that the player is still online, still permitted, and the block is still the
+     * same unarmed Smart Bomb.
+     *
+     * @param access the main-thread re-check run before saving; never called off the main thread
      */
     public static void open(Plugin plugin, Player player, Block block, SmartBombParams current,
-            SmartBombProgrammer programmer) {
+            SmartBombProgrammer programmer, java.util.function.Supplier<ProgramAccess> access) {
         FloodgateApi api = FloodgateApi.getInstance();
         if (api == null) {
             plugin.getLogger().fine("FloodgateApi unavailable; skipping Bedrock Smart Bomb form");
@@ -80,10 +82,16 @@ public final class SmartBombBedrockForm {
                     // Hop back to the main thread: the callback fires on a Netty thread, but the
                     // programmer and its store are main-thread-only.
                     plugin.getServer().getScheduler().runTask(plugin, () -> {
-                        if (BombBlocks.bombIdOf(block).map(SmartBomb.ID::equals).orElse(false)) {
-                            programmer.apply(block, programmed);
-                            player.sendActionBar(Component.text("Smart Bomb programmed."));
+                        if (!player.isOnline()) {
+                            return; // left while the form was open
                         }
+                        ProgramAccess result = access.get();
+                        if (result != ProgramAccess.OK) {
+                            player.sendActionBar(Component.text(result.message()));
+                            return;
+                        }
+                        programmer.apply(block, programmed);
+                        player.sendActionBar(Component.text("Smart Bomb programmed."));
                     });
                 })
                 .build();

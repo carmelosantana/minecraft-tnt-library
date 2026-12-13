@@ -80,6 +80,12 @@ public final class WhiteoutSequenceTask extends BukkitRunnable {
     /** Exactly the entities THIS task caught, so it clears its own on teardown. */
     private final List<UUID> caught = new ArrayList<>();
 
+    /**
+     * Entities the protection seam refused for this detonation. Asked once per entity (not every pull
+     * tick), so a protected entity costs one probe event for the whole sequence.
+     */
+    private final java.util.Set<UUID> refused = new java.util.HashSet<>();
+
     /** How many scar columns have been converted so far (the sweep cursor). */
     private int sweepCursor;
 
@@ -129,7 +135,7 @@ public final class WhiteoutSequenceTask extends BukkitRunnable {
                 if (!e.isValid() || !zone.covers(e.getX(), e.getY(), e.getZ())) {
                     continue;
                 }
-                if (isExempt(e) || !ctx.protection().canBreak(e.getLocation())) {
+                if (isExempt(e) || !mayAffect(e)) {
                     continue;
                 }
                 Vec3 from = new Vec3(e.getX(), e.getY(), e.getZ());
@@ -194,7 +200,7 @@ public final class WhiteoutSequenceTask extends BukkitRunnable {
 
     /**
      * Converts the topmost skinnable surface block of one column to white concrete, obeying the
-     * skip-list: only if {@code ctx.protection().canPlace(loc)}, the block is not a TNT Library bomb
+     * skip-list: only if {@code ctx.protection().canPlace(actor, block, WHITE_CONCRETE)}, the block is not a TNT Library bomb
      * block, not a {@link TileState}, and not unbreakable/special.
      */
     private void convertColumn(int dx, int dz) {
@@ -207,10 +213,8 @@ public final class WhiteoutSequenceTask extends BukkitRunnable {
             if (!SurfacePredicate.isSkinTarget(type)) {
                 continue; // scan down past air/leaves/snow/fluids/plants
             }
-            // Found the topmost full solid cube; apply the skip-list before converting.
-            if (!ctx.protection().canPlace(block.getLocation())) {
-                return;
-            }
+            // Found the topmost full solid cube; apply the skip-list before converting. The cheap
+            // local checks run first so the protection probe (an event) is only fired when needed.
             if (BombBlocks.bombIdOf(block).isPresent()) {
                 return; // never overwrite a live bomb block
             }
@@ -220,9 +224,31 @@ public final class WhiteoutSequenceTask extends BukkitRunnable {
             if (SurfacePredicate.isUnbreakableSpecial(type)) {
                 return; // bedrock/barrier/command/end-portal/etc.
             }
+            if (!ctx.protection().canPlace(ctx.responsiblePlayer(), block, SCAR_BLOCK)) {
+                return;
+            }
             block.setType(SCAR_BLOCK, false);
             return;
         }
+    }
+
+    /**
+     * Whether the protection seam lets the responsible player affect {@code e}. Already-caught entities
+     * were cleared on first catch; refusals are cached so each entity is probed at most once.
+     */
+    private boolean mayAffect(LivingEntity e) {
+        UUID id = e.getUniqueId();
+        if (caught.contains(id)) {
+            return true;
+        }
+        if (refused.contains(id)) {
+            return false;
+        }
+        if (ctx.protection().canDamage(ctx.responsiblePlayer(), e)) {
+            return true;
+        }
+        refused.add(id);
+        return false;
     }
 
     /** True for a creative/spectator player or an invulnerable entity — never pulled, frozen, killed. */

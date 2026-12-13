@@ -179,6 +179,9 @@ public final class WaterBomb implements CustomTnt {
             tnt.setYield(power);
             tnt.setIsIncendiary(false);
             tnt.setFuseTicks(0); // explode on the next tick, driving the EntityExplodeEvent
+            if (ctx.primer() != null) {
+                tnt.setSource(ctx.primer()); // attribution: region plugins + the crater-fill actor
+            }
             tnt.getPersistentDataContainer()
                     .set(Keys.DETONATION_ID, PersistentDataType.STRING, ID);
         });

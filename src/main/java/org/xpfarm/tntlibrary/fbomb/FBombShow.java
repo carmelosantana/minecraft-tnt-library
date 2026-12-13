@@ -59,13 +59,15 @@ public final class FBombShow {
     private long elapsed = 0L;
 
     private boolean finished;
+    private final Entity igniter;
     private boolean toreDown;
 
     /**
      * @param plugin accepted for signature parity with the plan's mandated constructor; not retained
      *     (the show holds no plugin reference)
-     * @param igniter accepted for signature parity / future use; not retained — skulls target the
-     *     nearest boss-bar viewer, not the igniter
+     * @param igniter the responsible entity (igniter or recorded placer), or {@code null}; recorded as
+     *     the shooter of every skull and the source of the final blast so region plugins can attribute
+     *     them. Skulls still target the nearest boss-bar viewer, not the igniter.
      */
     public FBombShow(Plugin plugin, UUID id, Block sourceBlock, Location rigCenter,
             FBombParams params, FBombRig rig, BossBar bossBar, Entity igniter) {
@@ -75,6 +77,7 @@ public final class FBombShow {
         this.params = params;
         this.rig = rig;
         this.bossBar = bossBar;
+        this.igniter = igniter;
     }
 
     /** The block the F-Bomb was placed on; the director dedupes summons by its location. */
@@ -150,7 +153,7 @@ public final class FBombShow {
     private void blast() {
         Location blastCenter = sourceBlock.getLocation().toCenterLocation();
         sourceBlock.setType(Material.AIR, false);
-        FBombBlast.detonate(sourceBlock.getWorld(), blastCenter, params.radius());
+        FBombBlast.detonate(sourceBlock.getWorld(), blastCenter, params.radius(), igniter);
         teardown();
         finished = true;
     }
@@ -227,6 +230,9 @@ public final class FBombShow {
         skull.setVelocity(direction.clone().multiply(1.0));
         skull.setYield(1f);
         skull.setIsIncendiary(false);
+        if (igniter instanceof org.bukkit.projectiles.ProjectileSource shooter) {
+            skull.setShooter(shooter);
+        }
         skull.getPersistentDataContainer()
                 .set(FBombRig.RIG_KEY, PersistentDataType.STRING, id.toString());
     }

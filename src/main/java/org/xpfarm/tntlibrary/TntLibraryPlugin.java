@@ -32,8 +32,12 @@ import org.xpfarm.tntlibrary.item.WaterBomb;
 import org.xpfarm.tntlibrary.listener.BombGuardListener;
 import org.xpfarm.tntlibrary.listener.IgnitionListener;
 import org.xpfarm.tntlibrary.listener.PlacementListener;
-import org.xpfarm.tntlibrary.protect.AllowAllProtection;
+import org.xpfarm.tntlibrary.config.EnvironmentalIgnition;
+import org.xpfarm.tntlibrary.listener.CraftPermissionListener;
+import org.xpfarm.tntlibrary.protect.BukkitProbeEvents;
+import org.xpfarm.tntlibrary.protect.EventProtection;
 import org.xpfarm.tntlibrary.protect.ProtectionService;
+import org.xpfarm.tntlibrary.protect.ProtectionServices;
 import org.xpfarm.tntlibrary.fbomb.FBomb;
 import org.xpfarm.tntlibrary.fbomb.FBombFeature;
 import org.xpfarm.tntlibrary.gbomb.GBomb;
@@ -74,6 +78,7 @@ public final class TntLibraryPlugin extends JavaPlugin {
 
     private TntLibraryConfig config;
     private ProtectionService protection;
+    private EnvironmentalIgnition environmentalIgnition = EnvironmentalIgnition.OWNER;
     private TntRegistry registry;
     private BombFuse bombFuse;
     private Detonator detonator;
@@ -111,7 +116,7 @@ public final class TntLibraryPlugin extends JavaPlugin {
     public void onEnable() {
         saveDefaultConfig();
         this.config = TntLibraryConfig.from(getConfig(), getLogger());
-        this.protection = new AllowAllProtection();
+        applyProtectionConfig();
 
         this.registry = new TntRegistry();
         this.gBomb = new GBombFeature(this, config); // built before registration: registry holds gbomb()
@@ -133,7 +138,8 @@ public final class TntLibraryPlugin extends JavaPlugin {
         }
 
         PluginManager pm = getServer().getPluginManager();
-        pm.registerEvents(new DetonationListener(this, protection), this);
+        pm.registerEvents(new DetonationListener(this, this::protection), this);
+        pm.registerEvents(new CraftPermissionListener(), this);
         pm.registerEvents(new PlacementListener(this), this);
         pm.registerEvents(new IgnitionListener(this), this);
         pm.registerEvents(new BombGuardListener(this), this);
@@ -193,6 +199,7 @@ public final class TntLibraryPlugin extends JavaPlugin {
 
         reloadConfig();
         this.config = TntLibraryConfig.from(getConfig(), getLogger());
+        applyProtectionConfig();
         if (gBomb != null) {
             gBomb.disable(); // tear down the old feature (restores gravity) before rebuilding
         }
@@ -236,6 +243,28 @@ public final class TntLibraryPlugin extends JavaPlugin {
             summary.append(", removed ").append(removed);
         }
         return summary.toString();
+    }
+
+    /**
+     * (Re)builds the protection seam and the environmental-ignition policy from the current config:
+     * the event-backed {@link EventProtection} (honours any installed protection plugin, no compile
+     * dependency) unless {@code protection.respect-regions} is false or the provider is {@code none}.
+     */
+    private void applyProtectionConfig() {
+        this.protection = ProtectionServices.select(config.respectRegions(), config.provider(),
+                () -> new EventProtection(new BukkitProbeEvents(), getServer().getPluginManager()::callEvent));
+        this.environmentalIgnition = EnvironmentalIgnition.from(
+                getConfig(), "protection.environmental-ignition", getLogger());
+    }
+
+    /** The current protection seam; rebuilt by {@link #reloadPlugin()}, so always read it fresh. */
+    public ProtectionService protection() {
+        return protection;
+    }
+
+    /** The current {@code protection.environmental-ignition} policy. */
+    public EnvironmentalIgnition environmentalIgnition() {
+        return environmentalIgnition;
     }
 
     /** Registers every bomb whose config says {@code enabled}. */

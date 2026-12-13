@@ -45,7 +45,7 @@ public final class FBombFeature {
         this.director = new FBombDirector(plugin, config, defaults);
     }
 
-    /** Sweeps any crash-orphaned rig entities, then starts the single global tick task. */
+    /** Sweeps any crash-orphaned rig entities. The tick task starts on the first summon, not here. */
     public void enable() {
         director.cleanupOrphans();
         director.start();

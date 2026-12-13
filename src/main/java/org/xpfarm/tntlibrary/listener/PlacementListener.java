@@ -22,6 +22,8 @@ import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.inventory.ItemStack;
 import org.xpfarm.tntlibrary.TntLibraryPlugin;
 import org.xpfarm.tntlibrary.block.BombBlocks;
+import org.xpfarm.tntlibrary.block.BombOwners;
+import org.xpfarm.tntlibrary.protect.EventProtection;
 import org.xpfarm.tntlibrary.command.Permissions;
 import org.xpfarm.tntlibrary.core.CustomTnt;
 import org.xpfarm.tntlibrary.item.BombItems;
@@ -61,6 +63,9 @@ public final class PlacementListener implements Listener {
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onBlockPlace(BlockPlaceEvent event) {
+        if (EventProtection.isProbing()) {
+            return; // a synthetic protection probe, not a real placement
+        }
         ItemStack inHand = event.getItemInHand();
         Optional<String> bombId = BombItems.idOf(inHand);
         if (bombId.isEmpty()) {
@@ -89,6 +94,9 @@ public final class PlacementListener implements Listener {
         // note-block state with physics off, so the cube renders and the instrument stays locked.
         Block placed = event.getBlockPlaced();
         placed.setBlockData(BombBlocks.blockDataFor(id), false);
+        // Remember the placer: an environmental ignition (redstone/fire/dispenser) is attributed to
+        // them for the permission and protection checks.
+        BombOwners.record(placed, player.getUniqueId());
         placed.getWorld().playSound(placed.getLocation().toCenterLocation(),
                 Sound.BLOCK_SAND_PLACE, 0.8f, 1.1f);
 

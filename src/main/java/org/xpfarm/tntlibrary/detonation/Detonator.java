@@ -47,8 +47,8 @@ public final class Detonator {
      * @param plugin the owning plugin (scheduling, world access); never {@code null}
      * @param config the live configuration, source of each bomb's {@code BombSettings}; never {@code
      *     null}
-     * @param protection the protection seam threaded into every context; never {@code null} — pass an
-     *     {@link org.xpfarm.tntlibrary.protect.AllowAllProtection} for the Phase-1 default
+     * @param protection the protection seam threaded into every context; never {@code null} (the
+     *     plugin passes the one {@link org.xpfarm.tntlibrary.protect.ProtectionServices} selected)
      */
     public Detonator(Plugin plugin, TntLibraryConfig config, ProtectionService protection) {
         this.plugin = Objects.requireNonNull(plugin, "plugin");

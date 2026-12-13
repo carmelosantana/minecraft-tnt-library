@@ -9,46 +9,55 @@
  */
 package org.xpfarm.tntlibrary.protect;
 
-import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
 /**
- * The seam a bomb's detonation asks before it changes the world at a given cell.
+ * The seam every bomb asks before the plugin itself changes the world or hurts an entity.
  *
- * <p>Phase 1 does <em>not</em> ship a region-aware adapter. The framework leans on <b>native
- * explosion protection</b> for the destructive half of a blast: because a bomb detonates via a real
- * {@link org.bukkit.entity.TNTPrimed} entity, WorldGuard's and GriefPrevention's own {@code
- * EntityExplodeEvent} handlers have already stripped protected blocks out of {@code
- * event.blockList()} before this plugin sees it. Protected terrain therefore never breaks and never
- * becomes part of the crater — so the Water Bomb's crater-only fill inherits that protection with
- * zero integration code.
+ * <p>The vanilla-explosion half of a blast is protected natively: a bomb detonates through a real
+ * {@link org.bukkit.entity.TNTPrimed} whose source is the responsible player, so region plugins strip
+ * protected blocks from {@code EntityExplodeEvent#blockList()} themselves. This interface guards the
+ * <em>other</em> half — the changes the plugin makes directly: the Water Bomb's crater fill, the White
+ * Out's pull, freeze-kill and white scar, and the G-Bomb's launch.
  *
- * <p>This interface exists for the <em>constructive</em> half — the block placement (water) the
- * plugin performs itself, which no explosion event guards. The shipped {@link AllowAllProtection}
- * answers {@code true} everywhere, which is correct for the Phase-1 crater-only fill (the crater can
- * only contain cells the explosion was already allowed to break). A full region-aware implementation
- * — one that also refuses water placement inside protected <em>air</em> a player could otherwise
- * flood — is a deliberately deferred enhancement, not a bug in this phase. See the class javadoc of
- * {@code org.xpfarm.tntlibrary.detonation.DetonationListener} for how the two halves compose.
+ * <p>Every question names the <b>actor</b>: the player responsible for the bomb (whoever lit it, or
+ * the recorded placer for an environmental ignition). {@code actor} is {@code null} when no player can
+ * be attributed; a region-aware implementation then fails closed. See {@link EventProtection} (the
+ * default, which asks every installed protection plugin through synthetic cancellable events) and
+ * {@link AllowAllProtection} (used when {@code protection.respect-regions: false} or {@code
+ * protection.provider: none}).
+ *
+ * <p>Main-thread only.
  */
 public interface ProtectionService {
 
     /**
-     * Whether a bomb may break the block at {@code where}. Phase 1 relies on native explosion
-     * protection to filter breakage, so this is consulted only by any future non-explosion breakage
-     * path; {@link AllowAllProtection} returns {@code true}.
+     * Whether {@code actor} may have the plugin break or overwrite {@code block}.
      *
-     * @param where the block location in question; never {@code null}
-     * @return {@code true} if breaking is permitted here
+     * @param actor the responsible player, or {@code null} if none can be attributed
+     * @param block the block in question; never {@code null}
      */
-    boolean canBreak(Location where);
+    boolean canBreak(@Nullable Player actor, Block block);
 
     /**
-     * Whether the plugin may place a block (e.g. a Water Bomb water source) at {@code where}. This is
-     * the guard that matters for the crater fill: every candidate flood cell is checked before water
-     * is set. {@link AllowAllProtection} returns {@code true}.
+     * Whether {@code actor} may have the plugin place {@code placed} at {@code block} (a Water Bomb
+     * source, a White Out scar block).
      *
-     * @param where the block location in question; never {@code null}
-     * @return {@code true} if placement is permitted here
+     * @param actor the responsible player, or {@code null} if none can be attributed
+     * @param block the cell that would change; never {@code null}
+     * @param placed what would be placed there; never {@code null}
      */
-    boolean canPlace(Location where);
+    boolean canPlace(@Nullable Player actor, Block block, Material placed);
+
+    /**
+     * Whether {@code actor} may have the plugin pull, launch, freeze or kill {@code victim}.
+     *
+     * @param actor the responsible player, or {@code null} if none can be attributed
+     * @param victim the entity that would be affected; never {@code null}
+     */
+    boolean canDamage(@Nullable Player actor, Entity victim);
 }

@@ -22,12 +22,14 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TNTPrimed;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
+import org.jetbrains.annotations.Nullable;
 import org.xpfarm.tntlibrary.core.CustomTnt;
 import org.xpfarm.tntlibrary.core.Keys;
 import org.xpfarm.tntlibrary.core.RecipeSpec;
@@ -61,7 +63,9 @@ import org.xpfarm.tntlibrary.detonation.DetonationContext;
  * the world's other placed Twins from the index, and asks {@link TwinsPlan#resolve} for the outcome:
  *
  * <ul>
- *   <li><b>Paired</b>: spawn one tagged, non-incendiary {@link TNTPrimed} per beam sample (yield =
+ *   <li><b>Paired</b>: spawn one tagged, non-incendiary {@link TNTPrimed} per blast point — the beam
+ *       thinned by {@link TwinsBeam#blastPoints} to at most {@value TwinsBeam#MAX_BLASTS}, fired
+ *       {@value TwinsBeam#BLASTS_PER_TICK} per tick from A to B (yield =
  *       {@link #beamThickness} clamped to [{@value #MIN_POWER}, {@value #MAX_POWER}]), clear the
  *       partner's block to air (the origin block was already cleared by the fuse before detonate ran),
  *       and remove both spent Twins from the index.
@@ -199,6 +203,20 @@ public final class TheTwins implements CustomTnt {
      *
      * @param ctx the detonation services and location; never {@code null}
      */
+    /** Spawns one tagged, non-incendiary, fuse-0 beam blast attributed to {@code source}. */
+    private void spawnBlast(World world, Location point, float power, @Nullable Entity source) {
+        world.spawn(point, TNTPrimed.class, tnt -> {
+            tnt.setYield(power);
+            tnt.setIsIncendiary(false);
+            tnt.setFuseTicks(0); // explode next tick, driving the tagged EntityExplodeEvent
+            if (source != null) {
+                tnt.setSource(source);
+            }
+            tnt.getPersistentDataContainer()
+                    .set(Keys.DETONATION_ID, PersistentDataType.STRING, id());
+        });
+    }
+
     @Override
     public void detonate(DetonationContext ctx) {
         World world = ctx.world();
@@ -215,15 +233,20 @@ public final class TheTwins implements CustomTnt {
 
         if (outcome instanceof TwinsOutcome.Paired paired) {
             float power = Math.max(MIN_POWER, Math.min(MAX_POWER, (float) beamThickness));
-            for (Vec3 sample : paired.beam()) {
+            // Thinned (overlapping craters, hard-capped) and staggered A->B a couple per tick, so a
+            // long beam is a travelling cut rather than ~65 simultaneous explosions in one tick.
+            List<Vec3> blasts = TwinsBeam.blastPoints(paired.beam(), power);
+            Entity source = ctx.primer();
+            for (int i = 0; i < blasts.size(); i++) {
+                Vec3 sample = blasts.get(i);
                 Location point = new Location(world, sample.x(), sample.y(), sample.z());
-                world.spawn(point, TNTPrimed.class, tnt -> {
-                    tnt.setYield(power);
-                    tnt.setIsIncendiary(false);
-                    tnt.setFuseTicks(0); // explode next tick, driving the tagged EntityExplodeEvent
-                    tnt.getPersistentDataContainer()
-                            .set(Keys.DETONATION_ID, PersistentDataType.STRING, id());
-                });
+                int delay = TwinsBeam.staggerTick(i);
+                if (delay == 0) {
+                    spawnBlast(world, point, power, source);
+                } else {
+                    ctx.plugin().getServer().getScheduler().runTaskLater(
+                            ctx.plugin(), () -> spawnBlast(world, point, power, source), delay);
+                }
             }
             // The origin block was already cleared to air by the fuse; only the partner remains.
             TwinLocation partnerLoc = paired.partner().location();

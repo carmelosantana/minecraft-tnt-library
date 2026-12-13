@@ -95,7 +95,8 @@ public final class GBombRuntime {
         Location center = ctx.center().toCenterLocation();
         LaunchZone zone = new LaunchZone(center.getX(), center.getY(), center.getZ(), params.radius());
 
-        GBombSequenceTask task = new GBombSequenceTask(this, world, center, zone, params, ledger);
+        GBombSequenceTask task = new GBombSequenceTask(this, world, center, zone, params, ledger,
+                e -> ctx.protection().canDamage(ctx.responsiblePlayer(), e));
         active.add(task);
         task.runTaskTimer(plugin, 0L, 1L);
     }

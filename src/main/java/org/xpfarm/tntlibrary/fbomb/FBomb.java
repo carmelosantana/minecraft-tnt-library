@@ -156,6 +156,6 @@ public final class FBomb implements CustomTnt {
      */
     @Override
     public void detonate(DetonationContext ctx) {
-        FBombBlast.detonate(ctx.world(), ctx.center(), ctx.settings().radius());
+        FBombBlast.detonate(ctx.world(), ctx.center(), ctx.settings().radius(), ctx.primer());
     }
 }
