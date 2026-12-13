@@ -1,7 +1,7 @@
 name: TNTLibrary
 version: '${project.version}'
 main: org.xpfarm.tntlibrary.TntLibraryPlugin
-api-version: '26.1'
+api-version: '26.3'
 author: Carmelo Santana
 website: https://xpfarm.org
 description: A custom-TNT framework and a set of creative, premium explosives with matching textures on Java and Bedrock clients
